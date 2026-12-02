@@ -1,0 +1,8 @@
+{
+  "name": "Remix سفاري | SAFARI - المنيو الإلكتروني",
+  "description": "المنيو الإلكتروني الرسمي لمطعم بيت المندي | BAIT AL-MANDI - مندي لحم، مندي دجاج، قوزي، دولمة، تشريب، مسكوف عراقي، مشروبات وحلويات.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
