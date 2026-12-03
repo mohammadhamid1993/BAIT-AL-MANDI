@@ -6,6 +6,10 @@
 
   var STORAGE_KEY = "bait_almandi_menu_data_v1";
   var FAVORITES_KEY = "bait_almandi_favorites_v1";
+  var CART_KEY = "bait_almandi_cart_v1";
+  var CUSTOMER_KEY = "bait_almandi_customer_v1";
+  var DEFAULT_WHATSAPP = "9647726151606";
+  var DEFAULT_DELIVERY_FEE = 2000;
   var DEFAULT_LOGO_SVG =
     '<svg width="22" height="22" viewBox="0 0 32 32" fill="none">' +
     '<path d="M16 4V6.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>' +
@@ -28,11 +32,15 @@
     filterPanelOpen: false,
     searchQuery: "",
     activeMeal: null,
+    modalQty: 1,
     spotlightIndex: 0,
     spotlightCount: 0,
     spotlightTimer: null,
     spotlightResumeTimer: null,
     favorites: [],
+    cart: [],
+    orderType: "delivery",
+    lastOrderText: "",
     toastTimer: null
   };
 
@@ -52,6 +60,17 @@
       if (saved) {
         var parsed = JSON.parse(saved);
         if (parsed && parsed.restaurant && Array.isArray(parsed.categories) && Array.isArray(parsed.meals)) {
+          if (!parsed.restaurant.whatsapp || parsed.restaurant.whatsapp === "9647701234567") {
+            parsed.restaurant.whatsapp = DEFAULT_WHATSAPP;
+          }
+          if (
+            parsed.restaurant.deliveryFee === undefined ||
+            parsed.restaurant.deliveryFee === null ||
+            isNaN(Number(parsed.restaurant.deliveryFee)) ||
+            Number(parsed.restaurant.deliveryFee) < 0
+          ) {
+            parsed.restaurant.deliveryFee = DEFAULT_DELIVERY_FEE;
+          }
           return parsed;
         }
       }
@@ -149,6 +168,38 @@
 
   function sanitizePhoneForTel(phone) {
     return String(phone || "").replace(/[^\d+]/g, "");
+  }
+
+  function toAsciiDigits(val) {
+    return String(val || "").replace(/[٠-٩]/g, function (d) {
+      return String("٠١٢٣٤٥٦٧٨٩".indexOf(d));
+    });
+  }
+
+  function normalizeWhatsAppNumber(raw) {
+    var digits = toAsciiDigits(raw).replace(/[^\d]/g, "");
+    if (!digits) return DEFAULT_WHATSAPP;
+    if (digits.indexOf("00") === 0) digits = digits.slice(2);
+    if (digits.indexOf("07") === 0 && digits.length === 11) {
+      return "964" + digits.slice(1);
+    }
+    if (digits.indexOf("7") === 0 && digits.length === 10) {
+      return "964" + digits;
+    }
+    return digits;
+  }
+
+  function formatWhatsAppDisplay(raw) {
+    var norm = normalizeWhatsAppNumber(raw);
+    if (norm.indexOf("964") === 0 && norm.length === 13) {
+      return "0" + norm.slice(3);
+    }
+    return norm;
+  }
+
+  function getRestaurantWhatsApp() {
+    var raw = state.data && state.data.restaurant && state.data.restaurant.whatsapp;
+    return normalizeWhatsAppNumber(raw || DEFAULT_WHATSAPP);
   }
 
   function buildInstagramUrl(val) {
@@ -276,6 +327,204 @@
     return favBtn;
   }
 
+  /* ==========================================================================
+     سلة الطلب وإتمام الطلب عبر واتساب
+     ========================================================================== */
+  function loadCart() {
+    try {
+      var raw = localStorage.getItem(CART_KEY);
+      if (raw) {
+        var arr = JSON.parse(raw);
+        if (Array.isArray(arr)) {
+          return arr.filter(function (item) {
+            return item && typeof item.mealId === "string" && Number(item.qty) > 0;
+          });
+        }
+      }
+    } catch (e) {}
+    return [];
+  }
+
+  function saveCart() {
+    try {
+      localStorage.setItem(CART_KEY, JSON.stringify(state.cart));
+    } catch (e) {}
+  }
+
+  function getMealById(mealId) {
+    return getVisibleMeals().find(function (m) {
+      return m.id === mealId;
+    });
+  }
+
+  function pruneUnavailableCartItems() {
+    var before = state.cart.length;
+    state.cart = state.cart.filter(function (item) {
+      return Boolean(getMealById(item.mealId));
+    });
+    if (state.cart.length !== before) saveCart();
+  }
+
+  function getCartTotalCount() {
+    return state.cart.reduce(function (sum, item) {
+      return sum + (Number(item.qty) || 0);
+    }, 0);
+  }
+
+  function getCartTotalAmount() {
+    return state.cart.reduce(function (sum, item) {
+      var meal = getMealById(item.mealId);
+      return sum + (meal ? (Number(meal.price) || 0) * (Number(item.qty) || 0) : 0);
+    }, 0);
+  }
+
+  function getCartMealQty(mealId) {
+    return state.cart.reduce(function (sum, item) {
+      return item.mealId === mealId ? sum + (Number(item.qty) || 0) : sum;
+    }, 0);
+  }
+
+  function updateCartBadge() {
+    var badge = document.getElementById("tab-cart-count");
+    if (!badge) return;
+    var count = getCartTotalCount();
+    badge.textContent = count;
+    badge.classList.toggle("is-visible", count > 0);
+  }
+
+  function hideReadyBox() {
+    var box = document.getElementById("whatsapp-ready-box");
+    if (box) box.classList.add("is-hidden");
+  }
+
+  function addToCart(meal, qty, note) {
+    if (!meal) return;
+    var addQty = Math.max(1, Number(qty) || 1);
+    var cleanNote = String(note || "").trim();
+    var existing = state.cart.find(function (item) {
+      return item.mealId === meal.id && (item.note || "") === cleanNote;
+    });
+    if (existing) {
+      existing.qty += addQty;
+    } else {
+      state.cart.push({
+        mealId: meal.id,
+        qty: addQty,
+        note: cleanNote
+      });
+    }
+    saveCart();
+    hideReadyBox();
+    updateCartBadge();
+    syncCardCartControls(meal.id);
+    if (state.activeView === "cart") {
+      renderCartView();
+    }
+  }
+
+  function changeMealQuickQty(meal, delta) {
+    if (!meal) return;
+    var idx = -1;
+    for (var i = state.cart.length - 1; i >= 0; i--) {
+      if (state.cart[i].mealId === meal.id) {
+        idx = i;
+        break;
+      }
+    }
+    if (idx === -1) {
+      if (delta > 0) {
+        addToCart(meal, delta, "");
+        showAppToast("تمت إضافة " + meal.name + " للسلة");
+      }
+      return;
+    }
+    state.cart[idx].qty += delta;
+    if (state.cart[idx].qty <= 0) {
+      state.cart.splice(idx, 1);
+    }
+    saveCart();
+    hideReadyBox();
+    updateCartBadge();
+    syncCardCartControls(meal.id);
+    if (state.activeView === "cart") {
+      renderCartView();
+    }
+  }
+
+  function createCardCartControl(meal) {
+    var wrap = document.createElement("div");
+    wrap.className = "card-cart-slot";
+    wrap.setAttribute("data-cart-meal-id", meal.id);
+    renderCardCartSlot(wrap, meal);
+    return wrap;
+  }
+
+  function renderCardCartSlot(slot, meal) {
+    slot.innerHTML = "";
+    var qty = getCartMealQty(meal.id);
+    if (qty <= 0) {
+      var addBtn = document.createElement("button");
+      addBtn.type = "button";
+      addBtn.className = "card-add-btn";
+      addBtn.setAttribute("aria-label", "إضافة " + meal.name + " إلى السلة");
+      addBtn.textContent = "+ أضف";
+      addBtn.addEventListener("click", function (e) {
+        e.stopPropagation();
+        changeMealQuickQty(meal, 1);
+      });
+      slot.appendChild(addBtn);
+      return;
+    }
+
+    var stepper = document.createElement("div");
+    stepper.className = "card-qty-stepper";
+
+    var incBtn = document.createElement("button");
+    incBtn.type = "button";
+    incBtn.className = "card-qty-btn";
+    incBtn.setAttribute("aria-label", "زيادة الكمية");
+    incBtn.textContent = "+";
+    incBtn.addEventListener("click", function (e) {
+      e.stopPropagation();
+      changeMealQuickQty(meal, 1);
+    });
+
+    var valEl = document.createElement("span");
+    valEl.className = "card-qty-val tabular-nums";
+    valEl.textContent = String(qty);
+
+    var decBtn = document.createElement("button");
+    decBtn.type = "button";
+    decBtn.className = "card-qty-btn";
+    decBtn.setAttribute("aria-label", "إنقاص الكمية");
+    decBtn.textContent = "−";
+    decBtn.addEventListener("click", function (e) {
+      e.stopPropagation();
+      changeMealQuickQty(meal, -1);
+    });
+
+    stepper.appendChild(incBtn);
+    stepper.appendChild(valEl);
+    stepper.appendChild(decBtn);
+    slot.appendChild(stepper);
+  }
+
+  function syncCardCartControls(mealId) {
+    var meal = getMealById(mealId);
+    if (!meal) return;
+    document.querySelectorAll('.card-cart-slot[data-cart-meal-id="' + mealId + '"]').forEach(function (slot) {
+      renderCardCartSlot(slot, meal);
+    });
+  }
+
+  function syncAllCardCartControls() {
+    document.querySelectorAll(".card-cart-slot[data-cart-meal-id]").forEach(function (slot) {
+      var mealId = slot.getAttribute("data-cart-meal-id");
+      var meal = getMealById(mealId);
+      if (meal) renderCardCartSlot(slot, meal);
+    });
+  }
+
   function updateFilterIndicator() {
     var dot = document.getElementById("filter-active-dot");
     var isActive = state.selectedCategoryId !== "all" || state.sortMode !== "default";
@@ -339,16 +588,35 @@
     var searchInput = document.getElementById("meal-search-input");
     if (searchInput) searchInput.placeholder = getUiText("searchPlaceholder", "ابحث عن مندي، قوزي، دولمة...");
     document.getElementById("tab-label-menu").textContent = getUiText("tabMenuLabel", "المنيو");
+    var tabCartLabel = document.getElementById("tab-label-cart");
+    if (tabCartLabel) tabCartLabel.textContent = getUiText("tabCartLabel", "السلة");
     document.getElementById("tab-label-fav").textContent = getUiText("tabFavLabel", "المفضلة");
     document.getElementById("tab-label-info").textContent = getUiText("tabInfoLabel", "المطعم");
     document.getElementById("fav-page-title").textContent = getUiText("favPageTitle", "وجباتي المفضلة");
+    var cartTitleEl = document.getElementById("cart-page-title");
+    if (cartTitleEl) cartTitleEl.textContent = getUiText("cartPageTitle", "سلة الطلب");
+    var cartEmptyEl = document.getElementById("cart-empty-text");
+    if (cartEmptyEl) cartEmptyEl.textContent = getUiText("cartEmptyText", "سلة الطلب فارغة حالياً");
+    var waOrderLabel = document.getElementById("whatsapp-order-label");
+    if (waOrderLabel) waOrderLabel.textContent = getUiText("whatsappOrderLabel", "إتمام الطلب عبر واتساب");
+
     document.getElementById("info-call-title").textContent = getUiText("callBtnTitle", "اتصال مباشر");
     document.getElementById("info-ig-title").textContent = getUiText("igBtnTitle", "إنستغرام");
     document.getElementById("info-address-label").textContent = getUiText("addressLabel", "الموقع (اضغط للفتح على الخريطة)");
     document.getElementById("info-hours-label").textContent = getUiText("hoursLabel", "ساعات العمل");
     document.getElementById("info-service-label").textContent = getUiText("serviceLabel", "الضيافة والخدمة");
     document.getElementById("modal-share-label").textContent = getUiText("shareBtnLabel", "مشاركة");
-    document.getElementById("modal-done-label").textContent = getUiText("doneBtnLabel", "تم");
+    document.getElementById("modal-done-label").textContent = getUiText("addToCartLabel", "إضافة للسلة");
+
+    var waNorm = getRestaurantWhatsApp();
+    var waDisplay = formatWhatsAppDisplay(waNorm);
+    var waHref = "https://wa.me/" + waNorm;
+    var infoWaBtn = document.getElementById("info-whatsapp-btn");
+    if (infoWaBtn) infoWaBtn.href = waHref;
+    var infoWaDisplay = document.getElementById("info-whatsapp-display");
+    if (infoWaDisplay) infoWaDisplay.textContent = waDisplay;
+    var checkoutWaDisplay = document.getElementById("checkout-wa-display");
+    if (checkoutWaDisplay) checkoutWaDisplay.textContent = "واتساب: " + waDisplay;
 
     var heroImg = document.getElementById("info-hero-img");
     if (heroImg) {
@@ -666,8 +934,13 @@
     priceGroup.appendChild(price);
     priceGroup.appendChild(catLabel);
 
+    var cardActions = document.createElement("div");
+    cardActions.className = "meal-card-actions";
+    cardActions.appendChild(createCardCartControl(meal));
+    cardActions.appendChild(createHeartButton(meal.id));
+
     footer.appendChild(priceGroup);
-    footer.appendChild(createHeartButton(meal.id));
+    footer.appendChild(cardActions);
 
     body.appendChild(name);
     body.appendChild(desc);
@@ -882,6 +1155,379 @@
   }
 
   /* ==========================================================================
+     4. شاشة السلة وإتمام الطلب عبر واتساب
+     ========================================================================== */
+  function loadCustomerProfile() {
+    try {
+      var raw = localStorage.getItem(CUSTOMER_KEY);
+      if (raw) {
+        var obj = JSON.parse(raw);
+        if (obj && typeof obj === "object") {
+          var nameEl = document.getElementById("checkout-name");
+          var phoneEl = document.getElementById("checkout-phone");
+          var addrEl = document.getElementById("checkout-address");
+          var tableEl = document.getElementById("checkout-table");
+          if (nameEl && obj.name) nameEl.value = obj.name;
+          if (phoneEl && obj.phone) phoneEl.value = obj.phone;
+          if (addrEl && obj.address) addrEl.value = obj.address;
+          if (tableEl && obj.table) tableEl.value = obj.table;
+          if (obj.orderType === "delivery" || obj.orderType === "pickup" || obj.orderType === "dinein") {
+            setOrderType(obj.orderType);
+          }
+        }
+      }
+    } catch (e) {}
+  }
+
+  function saveCustomerProfile() {
+    try {
+      var payload = {
+        name: (document.getElementById("checkout-name") || {}).value || "",
+        phone: (document.getElementById("checkout-phone") || {}).value || "",
+        address: (document.getElementById("checkout-address") || {}).value || "",
+        table: (document.getElementById("checkout-table") || {}).value || "",
+        orderType: state.orderType
+      };
+      localStorage.setItem(CUSTOMER_KEY, JSON.stringify(payload));
+    } catch (e) {}
+  }
+
+  function getDeliveryFee() {
+    var r = state.data && state.data.restaurant;
+    if (!r || r.deliveryFee === undefined || r.deliveryFee === null || isNaN(Number(r.deliveryFee))) {
+      return DEFAULT_DELIVERY_FEE;
+    }
+    return Math.max(0, Number(r.deliveryFee));
+  }
+
+  function getActiveDeliveryFee() {
+    return state.orderType === "delivery" ? getDeliveryFee() : 0;
+  }
+
+  function updateCheckoutTotals() {
+    var totalQty = getCartTotalCount();
+    var subtotal = getCartTotalAmount();
+    var deliveryFee = getActiveDeliveryFee();
+    var grandTotal = subtotal + deliveryFee;
+    var currency = getUiText("currencyLabel", "د.ع");
+
+    var totalItemsEl = document.getElementById("checkout-total-items");
+    var subtotalEl = document.getElementById("checkout-subtotal-price");
+    var deliveryRow = document.getElementById("checkout-delivery-row");
+    var deliveryPriceEl = document.getElementById("checkout-delivery-price");
+    var totalPriceEl = document.getElementById("checkout-total-price");
+
+    if (totalItemsEl) totalItemsEl.textContent = String(totalQty);
+    if (subtotalEl) subtotalEl.textContent = formatPrice(subtotal) + " " + currency;
+    if (deliveryRow) deliveryRow.classList.toggle("is-hidden", state.orderType !== "delivery");
+    if (deliveryPriceEl) {
+      deliveryPriceEl.textContent = deliveryFee > 0 ? formatPrice(deliveryFee) + " " + currency : "مجاني";
+    }
+    if (totalPriceEl) totalPriceEl.textContent = formatPrice(grandTotal) + " " + currency;
+  }
+
+  function setOrderType(type) {
+    state.orderType = type || "delivery";
+    document.querySelectorAll(".order-type-btn").forEach(function (btn) {
+      btn.classList.toggle("is-active", btn.getAttribute("data-order-type") === state.orderType);
+    });
+    var phoneGroup = document.getElementById("checkout-phone-group");
+    var addrGroup = document.getElementById("checkout-address-group");
+    var tableGroup = document.getElementById("checkout-table-group");
+    if (phoneGroup) {
+      phoneGroup.classList.toggle("is-hidden", state.orderType === "dinein");
+      phoneGroup.classList.remove("has-error");
+    }
+    if (addrGroup) {
+      addrGroup.classList.toggle("is-hidden", state.orderType !== "delivery");
+      addrGroup.classList.remove("has-error");
+    }
+    if (tableGroup) {
+      tableGroup.classList.toggle("is-hidden", state.orderType !== "dinein");
+    }
+    updateCheckoutTotals();
+    hideReadyBox();
+  }
+
+  function getOrderTypeArabic(type) {
+    if (type === "pickup") return "استلام من المطعم (سفري)";
+    if (type === "dinein") return "داخل الصالة";
+    return "توصيل (دليفري)";
+  }
+
+  function buildWhatsAppOrderText(customer) {
+    var r = state.data.restaurant;
+    var currency = getUiText("currencyLabel", "د.ع");
+    var subtotal = getCartTotalAmount();
+    var deliveryFee = getActiveDeliveryFee();
+    var grandTotal = subtotal + deliveryFee;
+
+    var lines = [];
+    lines.push("السلام عليكم، طلب جديد من " + r.nameAr + " | " + r.nameEn);
+    lines.push("━━━━━━━━━━━━━━");
+    lines.push("نوع الطلب: " + getOrderTypeArabic(state.orderType));
+    lines.push("الاسم: " + customer.name);
+    if (state.orderType !== "dinein" && customer.phone) {
+      lines.push("الهاتف: " + customer.phone);
+    }
+    if (state.orderType === "delivery" && customer.address) {
+      lines.push("العنوان: " + customer.address);
+    } else if (state.orderType === "dinein" && customer.table) {
+      lines.push("الطاولة / الأشخاص: " + customer.table);
+    }
+    lines.push("━━━━━━━━━━━━━━");
+    lines.push("الطلبات:");
+
+    state.cart.forEach(function (item, idx) {
+      var meal = getMealById(item.mealId);
+      if (!meal) return;
+      var lineTotal = (Number(meal.price) || 0) * (Number(item.qty) || 0);
+      lines.push(
+        idx + 1 + ". " + meal.name + " × " + item.qty + " — " + formatPrice(lineTotal) + " " + currency
+      );
+      if (item.note) {
+        lines.push("   ملاحظة: " + item.note);
+      }
+    });
+
+    lines.push("━━━━━━━━━━━━━━");
+    lines.push("عدد الأطباق: " + getCartTotalCount());
+    if (state.orderType === "delivery") {
+      lines.push("مجموع الأطباق: " + formatPrice(subtotal) + " " + currency);
+      lines.push(
+        "سعر التوصيل: " + (deliveryFee > 0 ? formatPrice(deliveryFee) + " " + currency : "مجاني")
+      );
+    }
+    lines.push("المجموع الكلي: " + formatPrice(grandTotal) + " " + currency);
+    if (customer.notes) {
+      lines.push("ملاحظات إضافية: " + customer.notes);
+    }
+    return lines.join("\n");
+  }
+
+  function buildWhatsAppUrl(message) {
+    return "https://wa.me/" + getRestaurantWhatsApp() + "?text=" + encodeURIComponent(message);
+  }
+
+  function renderCartView(options) {
+    pruneUnavailableCartItems();
+    var emptyBox = document.getElementById("cart-empty-box");
+    var filledWrap = document.getElementById("cart-filled-wrap");
+    var clearBtn = document.getElementById("cart-clear-btn");
+    var countLabel = document.getElementById("cart-items-count-label");
+    var listEl = document.getElementById("cart-items-list");
+    if (!emptyBox || !filledWrap || !listEl) return;
+
+    var totalQty = getCartTotalCount();
+    var currency = getUiText("currencyLabel", "د.ع");
+
+    if (countLabel) {
+      countLabel.textContent = totalQty > 0 ? totalQty + " طبق" : "";
+    }
+
+    var isEmpty = state.cart.length === 0;
+    emptyBox.classList.toggle("is-hidden", !isEmpty);
+    filledWrap.classList.toggle("is-hidden", isEmpty);
+    if (clearBtn) clearBtn.classList.toggle("is-hidden", isEmpty);
+
+    if (isEmpty) {
+      listEl.innerHTML = "";
+      if (!options || !options.keepReadyBox) {
+        hideReadyBox();
+      }
+      return;
+    }
+
+    listEl.innerHTML = "";
+    state.cart.forEach(function (item, idx) {
+      var meal = getMealById(item.mealId);
+      if (!meal) return;
+
+      var card = document.createElement("div");
+      card.className = "cart-item-card";
+
+      var thumb = document.createElement("div");
+      thumb.className = "cart-item-thumb";
+      thumb.appendChild(createSafeImage(meal.image, meal.name, meal.name, true));
+
+      var info = document.createElement("div");
+      info.className = "cart-item-info";
+
+      var title = document.createElement("h3");
+      title.className = "cart-item-name";
+      title.textContent = meal.name;
+      info.appendChild(title);
+
+      if (item.note) {
+        var noteEl = document.createElement("span");
+        noteEl.className = "cart-item-note";
+        noteEl.textContent = "ملاحظة: " + item.note;
+        info.appendChild(noteEl);
+      }
+
+      var linePrice = (Number(meal.price) || 0) * (Number(item.qty) || 0);
+      var priceEl = document.createElement("span");
+      priceEl.className = "cart-item-price tabular-nums";
+      priceEl.textContent = formatPrice(linePrice) + " " + currency;
+      info.appendChild(priceEl);
+
+      var controls = document.createElement("div");
+      controls.className = "cart-item-controls";
+
+      var stepper = document.createElement("div");
+      stepper.className = "card-qty-stepper";
+
+      var incBtn = document.createElement("button");
+      incBtn.type = "button";
+      incBtn.className = "card-qty-btn";
+      incBtn.setAttribute("aria-label", "زيادة الكمية");
+      incBtn.textContent = "+";
+      incBtn.addEventListener("click", function () {
+        state.cart[idx].qty += 1;
+        saveCart();
+        hideReadyBox();
+        updateCartBadge();
+        syncCardCartControls(meal.id);
+        renderCartView();
+      });
+
+      var valEl = document.createElement("span");
+      valEl.className = "card-qty-val tabular-nums";
+      valEl.textContent = String(item.qty);
+
+      var decBtn = document.createElement("button");
+      decBtn.type = "button";
+      decBtn.className = "card-qty-btn";
+      decBtn.setAttribute("aria-label", "إنقاص الكمية");
+      decBtn.textContent = "−";
+      decBtn.addEventListener("click", function () {
+        state.cart[idx].qty -= 1;
+        if (state.cart[idx].qty <= 0) {
+          state.cart.splice(idx, 1);
+        }
+        saveCart();
+        hideReadyBox();
+        updateCartBadge();
+        syncCardCartControls(meal.id);
+        renderCartView();
+      });
+
+      stepper.appendChild(incBtn);
+      stepper.appendChild(valEl);
+      stepper.appendChild(decBtn);
+
+      var removeBtn = document.createElement("button");
+      removeBtn.type = "button";
+      removeBtn.className = "cart-item-remove";
+      removeBtn.textContent = "حذف";
+      removeBtn.addEventListener("click", function () {
+        state.cart.splice(idx, 1);
+        saveCart();
+        hideReadyBox();
+        updateCartBadge();
+        syncCardCartControls(meal.id);
+        renderCartView();
+      });
+
+      controls.appendChild(stepper);
+      controls.appendChild(removeBtn);
+
+      card.appendChild(thumb);
+      card.appendChild(info);
+      card.appendChild(controls);
+      listEl.appendChild(card);
+    });
+
+    updateCheckoutTotals();
+  }
+
+  function handleCheckoutSubmit(e) {
+    e.preventDefault();
+    if (!state.cart.length) {
+      showAppToast("السلة فارغة، أضف أطباقاً أولاً");
+      return;
+    }
+
+    var nameInput = document.getElementById("checkout-name");
+    var phoneInput = document.getElementById("checkout-phone");
+    var addressInput = document.getElementById("checkout-address");
+    var tableInput = document.getElementById("checkout-table");
+    var notesInput = document.getElementById("checkout-notes");
+
+    var nameVal = (nameInput.value || "").trim();
+    var phoneVal = (phoneInput.value || "").trim();
+    var phoneDigits = toAsciiDigits(phoneVal).replace(/[^\d]/g, "");
+    var addressVal = (addressInput.value || "").trim();
+    var tableVal = (tableInput ? tableInput.value : "").trim();
+    var notesVal = (notesInput ? notesInput.value : "").trim();
+
+    var nameField = nameInput.closest(".checkout-field");
+    var phoneField = phoneInput.closest(".checkout-field");
+    var addrField = addressInput.closest(".checkout-field");
+
+    var firstInvalid = null;
+    if (!nameVal) {
+      nameField.classList.add("has-error");
+      if (!firstInvalid) firstInvalid = nameInput;
+    } else {
+      nameField.classList.remove("has-error");
+    }
+
+    if (state.orderType !== "dinein" && phoneDigits.length < 7) {
+      phoneField.classList.add("has-error");
+      if (!firstInvalid) firstInvalid = phoneInput;
+    } else {
+      phoneField.classList.remove("has-error");
+    }
+
+    if (state.orderType === "delivery" && !addressVal) {
+      addrField.classList.add("has-error");
+      if (!firstInvalid) firstInvalid = addressInput;
+    } else {
+      addrField.classList.remove("has-error");
+    }
+
+    if (firstInvalid) {
+      firstInvalid.focus();
+      showAppToast("يرجى إكمال الحقول المطلوبة");
+      return;
+    }
+
+    saveCustomerProfile();
+
+    var orderText = buildWhatsAppOrderText({
+      name: nameVal,
+      phone: phoneVal,
+      address: addressVal,
+      table: tableVal,
+      notes: notesVal
+    });
+    state.lastOrderText = orderText;
+
+    var waUrl = buildWhatsAppUrl(orderText);
+    var readyBox = document.getElementById("whatsapp-ready-box");
+    var directLink = document.getElementById("whatsapp-direct-link");
+    if (directLink) {
+      directLink.href = waUrl;
+    }
+    if (readyBox) {
+      readyBox.classList.remove("is-hidden");
+    }
+
+    if (directLink) {
+      directLink.click();
+    }
+
+    state.cart = [];
+    saveCart();
+    updateCartBadge();
+    syncAllCardCartControls();
+    if (notesInput) notesInput.value = "";
+    renderCartView({ keepReadyBox: true });
+    showAppToast("تم إرسال الطلب عبر واتساب وإفراغ السلة");
+  }
+
+  /* ==========================================================================
      5. تبديل شاشات التطبيق + نافذة تفاصيل الوجبة
      ========================================================================== */
   function switchAppView(viewName) {
@@ -896,6 +1542,9 @@
     if (viewName === "favorites") {
       stopSpotlightAutoPlay();
       renderFavorites();
+    } else if (viewName === "cart") {
+      stopSpotlightAutoPlay();
+      renderCartView();
     } else if (viewName === "menu") {
       renderMeals(true);
       updateSpotlightVisibility();
@@ -909,8 +1558,45 @@
     }
   }
 
+  function updateModalOrderSummary() {
+    var meal = state.activeMeal;
+    if (!meal) return;
+    var currency = getUiText("currencyLabel", "د.ع");
+    var qty = Math.max(1, Number(state.modalQty) || 1);
+    var total = (Number(meal.price) || 0) * qty;
+
+    var qtyEl = document.getElementById("modal-qty-val");
+    if (qtyEl) qtyEl.textContent = String(qty);
+
+    var priceEl = document.getElementById("modal-price");
+    if (priceEl) {
+      priceEl.innerHTML = formatPrice(total) + "<span>" + currency + "</span>";
+    }
+
+    var noteEl = document.getElementById("modal-meal-note");
+    var noteVal = noteEl ? noteEl.value.trim() : "";
+    var waQuick = document.getElementById("modal-wa-quick-link");
+    if (waQuick) {
+      var r = state.data.restaurant;
+      var msg =
+        "السلام عليكم، أود طلب من " +
+        r.nameAr +
+        ":\n• " +
+        meal.name +
+        " × " +
+        qty +
+        " — " +
+        formatPrice(total) +
+        " " +
+        currency +
+        (noteVal ? "\n• ملاحظة: " + noteVal : "");
+      waQuick.href = buildWhatsAppUrl(msg);
+    }
+  }
+
   function openMealModal(meal) {
     state.activeMeal = meal;
+    state.modalQty = 1;
     stopSpotlightAutoPlay();
 
     var modal = document.getElementById("meal-modal");
@@ -944,9 +1630,10 @@
       inlinePrice.textContent = formatPrice(meal.price) + " " + currency;
     }
 
-    document.getElementById("modal-price").innerHTML =
-      formatPrice(meal.price) + "<span>" + currency + "</span>";
+    var noteInput = document.getElementById("modal-meal-note");
+    if (noteInput) noteInput.value = "";
 
+    updateModalOrderSummary();
     syncFavoriteButtons(meal.id);
 
     modal.classList.add("is-open");
@@ -1121,7 +1808,40 @@
     var modal = document.getElementById("meal-modal");
     var imgWrap = document.getElementById("modal-image-wrap");
     document.getElementById("modal-close-btn").addEventListener("click", closeMealModal);
-    document.getElementById("modal-done-btn").addEventListener("click", closeMealModal);
+    document.getElementById("modal-done-btn").addEventListener("click", function () {
+      if (!state.activeMeal) {
+        closeMealModal();
+        return;
+      }
+      var noteEl = document.getElementById("modal-meal-note");
+      var noteVal = noteEl ? noteEl.value.trim() : "";
+      var addedMeal = state.activeMeal;
+      addToCart(addedMeal, state.modalQty, noteVal);
+      closeMealModal();
+      showAppToast("تمت إضافة " + addedMeal.name + " إلى السلة");
+    });
+
+    var qtyDecBtn = document.getElementById("modal-qty-dec");
+    var qtyIncBtn = document.getElementById("modal-qty-inc");
+    var mealNoteInput = document.getElementById("modal-meal-note");
+    if (qtyDecBtn) {
+      qtyDecBtn.addEventListener("click", function () {
+        if (state.modalQty > 1) {
+          state.modalQty -= 1;
+          updateModalOrderSummary();
+        }
+      });
+    }
+    if (qtyIncBtn) {
+      qtyIncBtn.addEventListener("click", function () {
+        state.modalQty += 1;
+        updateModalOrderSummary();
+      });
+    }
+    if (mealNoteInput) {
+      mealNoteInput.addEventListener("input", updateModalOrderSummary);
+    }
+
     document.getElementById("modal-share-btn").addEventListener("click", shareActiveMeal);
 
     var topShareBtn = document.getElementById("modal-top-share-btn");
@@ -1150,18 +1870,91 @@
       if (e.key === "Escape" && state.activeMeal) closeMealModal();
     });
 
+    /* أحداث شاشة السلة وإتمام الطلب عبر واتساب */
+    var cartClearBtn = document.getElementById("cart-clear-btn");
+    if (cartClearBtn) {
+      cartClearBtn.addEventListener("click", function () {
+        state.cart = [];
+        saveCart();
+        updateCartBadge();
+        syncAllCardCartControls();
+        renderCartView();
+        showAppToast("تم إفراغ السلة");
+      });
+    }
+
+    var cartBrowseBtn = document.getElementById("cart-browse-btn");
+    if (cartBrowseBtn) {
+      cartBrowseBtn.addEventListener("click", function () {
+        switchAppView("menu");
+      });
+    }
+
+    var cartAddMoreBtn = document.getElementById("cart-add-more-btn");
+    if (cartAddMoreBtn) {
+      cartAddMoreBtn.addEventListener("click", function () {
+        switchAppView("menu");
+      });
+    }
+
+    document.querySelectorAll(".order-type-btn").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        setOrderType(btn.getAttribute("data-order-type"));
+      });
+    });
+
+    ["checkout-name", "checkout-phone", "checkout-address"].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) {
+        el.addEventListener("input", function () {
+          var field = el.closest(".checkout-field");
+          if (field) field.classList.remove("has-error");
+          hideReadyBox();
+        });
+      }
+    });
+
+    var checkoutForm = document.getElementById("checkout-form");
+    if (checkoutForm) {
+      checkoutForm.addEventListener("submit", handleCheckoutSubmit);
+    }
+
+    var copyOrderBtn = document.getElementById("whatsapp-copy-btn");
+    if (copyOrderBtn) {
+      copyOrderBtn.addEventListener("click", function () {
+        var text = state.lastOrderText;
+        if (!text) return;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard
+            .writeText(text)
+            .then(function () {
+              showAppToast("تم نسخ تفاصيل الطلب بنجاح");
+            })
+            .catch(function () {
+              fallbackCopy(text);
+            });
+        } else {
+          fallbackCopy(text);
+        }
+      });
+    }
+
     initBottomSheetSwipe();
   }
 
   function init() {
     state.data = loadMenuData();
     state.favorites = loadFavorites();
+    state.cart = loadCart();
+    pruneUnavailableCartItems();
     renderRestaurantInfo();
     renderSpotlight();
     renderCategories();
     updateFilterIndicator();
     renderMeals(true);
     updateFavoriteBadge();
+    updateCartBadge();
+    loadCustomerProfile();
     bindEvents();
     checkDeepLinkMeal();
     startSpotlightAutoPlay();

@@ -94,6 +94,17 @@
       });
     }
     if (typeof parsed.restaurant.mapUrl !== "string") parsed.restaurant.mapUrl = def.restaurant.mapUrl;
+    if (typeof parsed.restaurant.whatsapp !== "string" || parsed.restaurant.whatsapp === "9647701234567" || !parsed.restaurant.whatsapp.trim()) {
+      parsed.restaurant.whatsapp = def.restaurant.whatsapp;
+    }
+    if (
+      parsed.restaurant.deliveryFee === undefined ||
+      parsed.restaurant.deliveryFee === null ||
+      isNaN(Number(parsed.restaurant.deliveryFee)) ||
+      Number(parsed.restaurant.deliveryFee) < 0
+    ) {
+      parsed.restaurant.deliveryFee = typeof def.restaurant.deliveryFee === "number" ? def.restaurant.deliveryFee : 2000;
+    }
     if (typeof parsed.restaurant.logoImage !== "string") parsed.restaurant.logoImage = "";
     if (typeof parsed.restaurant.bgImage !== "string") parsed.restaurant.bgImage = "";
     if (typeof parsed.restaurant.bgColor !== "string") parsed.restaurant.bgColor = "#FFFFFF";
@@ -638,11 +649,23 @@
     document.getElementById("rest-tagline").value = r.tagline || "";
     document.getElementById("rest-about").value = r.aboutText || "";
     document.getElementById("rest-phone").value = r.phone || "";
+    var waInput = document.getElementById("rest-whatsapp");
+    if (waInput) {
+      var rawWa = String(r.whatsapp || "9647726151606").replace(/[^\d]/g, "");
+      waInput.value = rawWa.indexOf("964") === 0 && rawWa.length === 13 ? "0" + rawWa.slice(3) : rawWa;
+    }
     document.getElementById("rest-instagram").value = r.instagram || "";
     document.getElementById("rest-address").value = r.address || "";
     document.getElementById("rest-map-url").value = r.mapUrl || "";
     document.getElementById("rest-hours").value = r.workingHours || "";
     document.getElementById("rest-delivery").value = r.deliveryInfo || "";
+    var feeInput = document.getElementById("rest-delivery-fee");
+    if (feeInput) {
+      var feeVal = r.deliveryFee !== undefined && r.deliveryFee !== null && !isNaN(Number(r.deliveryFee))
+        ? Math.max(0, Number(r.deliveryFee))
+        : 2000;
+      feeInput.value = String(feeVal);
+    }
 
     state.pendingHeroImage = r.heroImage || "";
     document.getElementById("rest-hero-preview").src = resolvePreviewSrc(state.pendingHeroImage);
@@ -1063,11 +1086,28 @@
       r.tagline = document.getElementById("rest-tagline").value.trim();
       r.aboutText = document.getElementById("rest-about").value.trim();
       r.phone = document.getElementById("rest-phone").value.trim();
+      var waEl = document.getElementById("rest-whatsapp");
+      if (waEl) {
+        var digits = String(waEl.value || "")
+          .replace(/[٠-٩]/g, function (d) {
+            return String("٠١٢٣٤٥٦٧٨٩".indexOf(d));
+          })
+          .replace(/[^\d]/g, "");
+        if (digits.indexOf("00") === 0) digits = digits.slice(2);
+        if (digits.indexOf("07") === 0 && digits.length === 11) digits = "964" + digits.slice(1);
+        else if (digits.indexOf("7") === 0 && digits.length === 10) digits = "964" + digits;
+        r.whatsapp = digits || "9647726151606";
+      }
       r.instagram = document.getElementById("rest-instagram").value.trim();
       r.address = document.getElementById("rest-address").value.trim();
       r.mapUrl = document.getElementById("rest-map-url").value.trim();
       r.workingHours = document.getElementById("rest-hours").value.trim();
       r.deliveryInfo = document.getElementById("rest-delivery").value.trim();
+      var feeEl = document.getElementById("rest-delivery-fee");
+      if (feeEl) {
+        var parsedFee = Number(feeEl.value);
+        r.deliveryFee = !isNaN(parsedFee) && parsedFee >= 0 ? parsedFee : 2000;
+      }
       r.heroImage = state.pendingHeroImage;
       r.logoImage = state.pendingLogoImage;
       r.bgImage = state.pendingBgImage;

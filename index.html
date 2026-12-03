@@ -108,7 +108,125 @@
           </div>
         </section>
 
-        <!-- الشاشة 2: المفضلة -->
+        <!-- الشاشة 2: سلة الطلب وإتمام الطلب عبر واتساب -->
+        <section class="app-view" id="view-cart" role="tabpanel" aria-label="السلة">
+          <div class="cart-stage">
+            <div class="meals-topbar">
+              <div class="cart-title-group">
+                <h2 class="meals-heading" id="cart-page-title">سلة الطلب</h2>
+                <span class="meals-count-label tabular-nums" id="cart-items-count-label"></span>
+              </div>
+              <button type="button" class="cart-clear-btn" id="cart-clear-btn">إفراغ السلة</button>
+            </div>
+
+            <div class="empty-box" id="cart-empty-box">
+              <div class="cart-empty-icon" aria-hidden="true">
+                <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="8" cy="21" r="1" />
+                  <circle cx="19" cy="21" r="1" />
+                  <path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12" />
+                </svg>
+              </div>
+              <p id="cart-empty-text">سلة الطلب فارغة حالياً</p>
+              <button type="button" class="empty-reset-btn" id="cart-browse-btn">تصفح المنيو</button>
+            </div>
+
+            <div class="cart-filled-wrap is-hidden" id="cart-filled-wrap">
+              <div class="cart-items-list" id="cart-items-list"></div>
+
+              <button type="button" class="cart-add-more-btn" id="cart-add-more-btn">
+                <span>+ إضافة أطباق أخرى من المنيو</span>
+              </button>
+
+              <form class="checkout-card" id="checkout-form" novalidate>
+                <div class="checkout-section-head">
+                  <h3 class="checkout-heading">تفاصيل الطلب</h3>
+                  <span class="checkout-wa-number tabular-nums" id="checkout-wa-display">واتساب: 07726151606</span>
+                </div>
+
+                <div class="order-type-switch" role="radiogroup" aria-label="نوع الطلب">
+                  <button type="button" class="order-type-btn is-active" data-order-type="delivery">توصيل</button>
+                  <button type="button" class="order-type-btn" data-order-type="pickup">استلام سفري</button>
+                  <button type="button" class="order-type-btn" data-order-type="dinein">داخل الصالة</button>
+                </div>
+
+                <div class="checkout-fields">
+                  <div class="checkout-field">
+                    <label for="checkout-name">الاسم الكريم <span class="req-star">*</span></label>
+                    <input type="text" id="checkout-name" placeholder="مثال: علي محمد" autocomplete="name" required />
+                    <span class="field-error-msg" id="err-checkout-name">يرجى كتابة الاسم</span>
+                  </div>
+
+                  <div class="checkout-field" id="checkout-phone-group">
+                    <label for="checkout-phone">رقم الهاتف <span class="req-star">*</span></label>
+                    <input type="tel" id="checkout-phone" dir="ltr" placeholder="0770 000 0000" autocomplete="tel" required />
+                    <span class="field-error-msg" id="err-checkout-phone">يرجى إدخال رقم هاتف صحيح</span>
+                  </div>
+
+                  <div class="checkout-field" id="checkout-address-group">
+                    <label for="checkout-address">العنوان وأقرب نقطة دالة <span class="req-star">*</span></label>
+                    <input type="text" id="checkout-address" placeholder="المنطقة، الشارع، أقرب نقطة دالة" autocomplete="street-address" />
+                    <span class="field-error-msg" id="err-checkout-address">يرجى كتابة عنوان التوصيل</span>
+                  </div>
+
+                  <div class="checkout-field is-hidden" id="checkout-table-group">
+                    <label for="checkout-table">رقم الطاولة أو عدد الأشخاص (اختياري)</label>
+                    <input type="text" id="checkout-table" placeholder="مثال: طاولة 5 أو 4 أشخاص" />
+                  </div>
+
+                  <div class="checkout-field">
+                    <label for="checkout-notes">ملاحظات إضافية (اختياري)</label>
+                    <textarea id="checkout-notes" rows="2" placeholder="أي ملاحظات خاصة بالتوصيل أو التحضير..."></textarea>
+                  </div>
+                </div>
+
+                <div class="checkout-summary">
+                  <div class="summary-row">
+                    <span>عدد الأطباق</span>
+                    <strong class="tabular-nums" id="checkout-total-items">0</strong>
+                  </div>
+                  <div class="summary-row">
+                    <span>مجموع الأطباق</span>
+                    <strong class="tabular-nums" id="checkout-subtotal-price">0 د.ع</strong>
+                  </div>
+                  <div class="summary-row" id="checkout-delivery-row">
+                    <span>سعر التوصيل</span>
+                    <strong class="tabular-nums" id="checkout-delivery-price">2,000 د.ع</strong>
+                  </div>
+                  <div class="summary-row is-total">
+                    <span>المجموع الكلي</span>
+                    <strong class="tabular-nums" id="checkout-total-price">0 د.ع</strong>
+                  </div>
+                </div>
+
+                <button type="submit" class="whatsapp-submit-btn" id="whatsapp-checkout-btn">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M12.04 2c-5.46 0-9.91 4.45-9.91 9.91 0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91 0-2.65-1.03-5.14-2.9-7.01A9.82 9.82 0 0 0 12.04 2Zm5.82 14.08c-.24.69-1.42 1.31-1.97 1.39-.51.08-1.15.11-1.85-.11-.43-.14-.98-.32-1.69-.63-2.98-1.29-4.92-4.29-5.07-4.49-.15-.2-1.21-1.61-1.21-3.07 0-1.46.77-2.18 1.04-2.48.27-.3.59-.37.79-.37h.57c.18 0 .43-.07.67.51.24.59.84 2.05.91 2.2.07.15.12.32.02.52-.1.2-.15.32-.3.5-.15.17-.31.39-.45.52-.15.15-.3.31-.13.61.17.3.77 1.27 1.65 2.05 1.14 1.01 2.09 1.33 2.39 1.48.3.15.47.12.65-.07.17-.2.74-.86.94-1.16.2-.3.4-.25.67-.15.27.1 1.74.82 2.04.97.3.15.5.22.57.35.07.12.07.72-.17 1.41Z" />
+                  </svg>
+                  <span id="whatsapp-order-label">إتمام الطلب عبر واتساب</span>
+                </button>
+              </form>
+            </div>
+
+            <div class="whatsapp-ready-box is-hidden" id="whatsapp-ready-box">
+              <p class="whatsapp-ready-text">تم إتمام الطلب وإفراغ السلة بنجاح. يمكنك فتح محادثة واتساب لإرسال الطلب أو نسخ نصه:</p>
+              <div class="whatsapp-ready-actions">
+                <a
+                  href="#"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="whatsapp-direct-link"
+                  id="whatsapp-direct-link"
+                >
+                  فتح محادثة واتساب الآن
+                </a>
+                <button type="button" class="whatsapp-copy-btn" id="whatsapp-copy-btn">نسخ نص الطلب</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- الشاشة 3: المفضلة -->
         <section class="app-view" id="view-favorites" role="tabpanel" aria-label="المفضلة">
           <div class="favorites-stage">
             <div class="meals-topbar">
@@ -146,7 +264,7 @@
               <h2 class="profile-name" id="info-rest-name">بيت المندي | BAIT AL-MANDI</h2>
               <p class="profile-tagline" id="info-rest-tagline"></p>
 
-              <div class="profile-quick-actions">
+              <div class="profile-quick-actions profile-quick-actions-3">
                 <a href="tel:07701234567" class="profile-action-tile is-primary" id="info-phone-row">
                   <span class="tile-icon" aria-hidden="true">
                     <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -155,6 +273,16 @@
                   </span>
                   <span class="tile-title" id="info-call-title">اتصال مباشر</span>
                   <span class="tile-sub tabular-nums" id="info-phone"></span>
+                </a>
+
+                <a href="https://wa.me/9647726151606" target="_blank" rel="noopener noreferrer" class="profile-action-tile is-whatsapp" id="info-whatsapp-btn">
+                  <span class="tile-icon" aria-hidden="true">
+                    <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor">
+                      <path d="M12.04 2c-5.46 0-9.91 4.45-9.91 9.91 0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91 0-2.65-1.03-5.14-2.9-7.01A9.82 9.82 0 0 0 12.04 2Zm5.82 14.08c-.24.69-1.42 1.31-1.97 1.39-.51.08-1.15.11-1.85-.11-.43-.14-.98-.32-1.69-.63-2.98-1.29-4.92-4.29-5.07-4.49-.15-.2-1.21-1.61-1.21-3.07 0-1.46.77-2.18 1.04-2.48.27-.3.59-.37.79-.37h.57c.18 0 .43-.07.67.51.24.59.84 2.05.91 2.2.07.15.12.32.02.52-.1.2-.15.32-.3.5-.15.17-.31.39-.45.52-.15.15-.3.31-.13.61.17.3.77 1.27 1.65 2.05 1.14 1.01 2.09 1.33 2.39 1.48.3.15.47.12.65-.07.17-.2.74-.86.94-1.16.2-.3.4-.25.67-.15.27.1 1.74.82 2.04.97.3.15.5.22.57.35.07.12.07.72-.17 1.41Z" />
+                    </svg>
+                  </span>
+                  <span class="tile-title">واتساب الطلبات</span>
+                  <span class="tile-sub tabular-nums" dir="ltr" id="info-whatsapp-display">07726151606</span>
                 </a>
 
                 <a href="#" target="_blank" rel="noopener noreferrer" class="profile-action-tile" id="info-instagram-btn">
@@ -216,7 +344,7 @@
       </main>
 
       <!-- شريط التنقل السفلي الثابت للتطبيق -->
-      <nav class="app-bottom-bar" id="app-bottom-bar" aria-label="شريط التطبيق">
+      <nav class="app-bottom-bar app-bottom-bar-4" id="app-bottom-bar" aria-label="شريط التطبيق">
         <button type="button" class="tab-item is-active" data-view="menu">
           <span class="tab-icon-wrap">
             <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -226,6 +354,18 @@
             </svg>
           </span>
           <span class="tab-label" id="tab-label-menu">المنيو</span>
+        </button>
+
+        <button type="button" class="tab-item" data-view="cart">
+          <span class="tab-icon-wrap">
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="8" cy="21" r="1" />
+              <circle cx="19" cy="21" r="1" />
+              <path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12" />
+            </svg>
+            <span class="tab-fav-count tab-cart-count tabular-nums" id="tab-cart-count"></span>
+          </span>
+          <span class="tab-label" id="tab-label-cart">السلة</span>
         </button>
 
         <button type="button" class="tab-item" data-view="favorites">
@@ -349,11 +489,43 @@
             </a>
           </div>
 
+          <div class="sheet-order-controls">
+            <div class="sheet-qty-row">
+              <span class="sheet-qty-label">الكمية المطلوبة</span>
+              <div class="qty-stepper" aria-label="تحديد الكمية">
+                <button type="button" class="qty-step-btn" id="modal-qty-dec" aria-label="إنقاص الكمية">−</button>
+                <span class="qty-step-val tabular-nums" id="modal-qty-val">1</span>
+                <button type="button" class="qty-step-btn" id="modal-qty-inc" aria-label="زيادة الكمية">+</button>
+              </div>
+            </div>
+
+            <input
+              type="text"
+              class="sheet-note-input"
+              id="modal-meal-note"
+              placeholder="ملاحظة على الطبق (اختياري): بدون بصل، دقوس إضافي..."
+              aria-label="ملاحظة على الطبق"
+            />
+          </div>
+
           <button type="button" class="sheet-done-btn" id="modal-done-btn">
-            <span id="modal-done-label">تم</span>
+            <span id="modal-done-label">إضافة للسلة</span>
             <span aria-hidden="true">·</span>
             <span class="sheet-price tabular-nums" id="modal-price"></span>
           </button>
+
+          <a
+            href="https://wa.me/9647726151606"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="sheet-wa-quick-link"
+            id="modal-wa-quick-link"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M12.04 2c-5.46 0-9.91 4.45-9.91 9.91 0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91 0-2.65-1.03-5.14-2.9-7.01A9.82 9.82 0 0 0 12.04 2Zm5.82 14.08c-.24.69-1.42 1.31-1.97 1.39-.51.08-1.15.11-1.85-.11-.43-.14-.98-.32-1.69-.63-2.98-1.29-4.92-4.29-5.07-4.49-.15-.2-1.21-1.61-1.21-3.07 0-1.46.77-2.18 1.04-2.48.27-.3.59-.37.79-.37h.57c.18 0 .43-.07.67.51.24.59.84 2.05.91 2.2.07.15.12.32.02.52-.1.2-.15.32-.3.5-.15.17-.31.39-.45.52-.15.15-.3.31-.13.61.17.3.77 1.27 1.65 2.05 1.14 1.01 2.09 1.33 2.39 1.48.3.15.47.12.65-.07.17-.2.74-.86.94-1.16.2-.3.4-.25.67-.15.27.1 1.74.82 2.04.97.3.15.5.22.57.35.07.12.07.72-.17 1.41Z" />
+            </svg>
+            <span>أو طلب هذا الطبق مباشرة عبر واتساب</span>
+          </a>
         </div>
       </div>
     </div>
